@@ -1,20 +1,15 @@
 #include "fake_verify.h"
 
-static flash_error_status next_result = FLASH_SUCCESS;
-static uint32_t           calls;
+static verify_status next_result = VERIFY_OK;
+static uint32_t      calls;
 
-void fake_verify_set(flash_error_status result)
+void fake_verify_set(verify_status result)
 {
     next_result = result;
-    calls       = 0;            /* engine_idle() calls this, so every test starts clean */
+    calls       = 0;
 }
 
-uint32_t fake_verify_calls(void)
-{
-    return calls;
-}
-
-flash_error_status verify_slot(uint32_t slot_base)
+verify_status verify_slot(uint32_t slot_base)
 {
     (void)slot_base;
     calls++;

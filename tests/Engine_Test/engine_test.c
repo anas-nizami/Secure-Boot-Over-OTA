@@ -24,7 +24,7 @@ static void engine_idle(void)          /* known starting point */
 {
     fake_flash_reset();
     engine_abort();
-    fake_verify_set(FLASH_SUCCESS);     /* <- so one test can't poison the next */
+    fake_verify_set(VERIFY_OK);     /* <- so one test can't poison the next */
 }
 
 static void dirty_slots(void)          /* so "erased" is observable */
