@@ -1,6 +1,7 @@
 #include "update_engine.h"
 #include "flash.h"
 #include "img_header.h"
+#include "img_verify.h"
 
 static struct {
     int      active;
@@ -69,9 +70,8 @@ engine_status engine_finish(void)
         return ENGINE_INCOMPLETE;
     }
 
-    const img_header_t *hdr = (const img_header_t *)(eng.target_base);
-    flash_error_status st = verify_slot(eng.target_base, hdr);
-    if (st != FLASH_SUCCESS) {
+    verify_status st = verify_slot(eng.target_base);
+    if (st != VERIFICATION_SUCCESS) {
         return ENGINE_VERIFY_FAILED;
     }
 
