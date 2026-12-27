@@ -1,6 +1,7 @@
 #include "update_engine.h"
 #include "flash.h"
 #include "img_header.h"
+#include "img_verify.h"
 
 static struct {
     int      active;
@@ -57,4 +58,28 @@ engine_status engine_chunk(const uint8_t *data, uint32_t len)
 void engine_abort(void)
 {
     eng.active = 0;
+}
+
+engine_status engine_finish(void)
+{
+    if (!eng.active) {
+        return ENGINE_NOT_ACTIVE;
+    }
+
+    if (eng.written != eng.total_len) {
+        return ENGINE_INCOMPLETE;
+    }
+
+    if (verify_slot(eng.target_base) != VERIFY_OK)
+    {
+        return ENGINE_VERIFY_FAILED;
+    }
+
+    if(boot_pointer_switch() != FLASH_SUCCESS) {
+        return ENGINE_FLASH_ERROR;
+    }
+
+    eng.active = 0;
+
+    return ENGINE_OK;
 }
