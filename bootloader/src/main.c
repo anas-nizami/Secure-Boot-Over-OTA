@@ -19,11 +19,9 @@
 #include <stdint.h>
 #include <string.h>
 #include <blinker.h>
-#include <sha_256.h>
-#include <img_header.h>
+#include <img_verify.h>
 #include <pubkey.h>
 #include <uECC.h>
-#include <flash.h>
 #include <uart.h>
 
 #define APP_HEADER_ADDR 0x08020000u
@@ -86,41 +84,13 @@ int main(void)
 	uint32_t boot_slot_base = (count_pointer & 1) ? SLOT_B_ADDR  : SLOT_A_ADDR; // Alternate between two slots based on the boot pointer count
 
 	const img_header_t *hdr = (const img_header_t *)(boot_slot_base);
-	const uint8_t *body     = (const uint8_t *)(boot_slot_base + IMG_HEADER_SIZE);
-
-	if(hdr->magic != IMG_MAGIC)
+	flash_error_status status = verify_slot(boot_slot_base, hdr);
+	if (status != FLASH_SUCCESS)
 	{
 		refuse();
-	}
-
-	if (hdr->img_len == 0 || hdr->img_len > APP_SLOT_SIZE - IMG_HEADER_SIZE)
-	{
-		refuse();
-	}
-
-	sha256_ctx ctx;
-	uint8_t computed[32];
-
-	sha256_init(&ctx);
-	sha256_update(&ctx, (const uint8_t *)hdr, 16);      //magic, version, img_len, reserved
-	sha256_update(&ctx, body, hdr->img_len);
-	sha256_final(&ctx, computed);
-
-	if (memcmp(computed, hdr->hash, 32) != 0)
-	{
-		refuse();
-	}
-
-	if (uECC_verify(g_pubkey, computed, 32, hdr->sig, uECC_secp256r1()) != 1)
-	{
-	    refuse();
 	}
 
 	uint32_t rollback_count = rollback_get_count();
-	if (hdr->version < rollback_count)
-	{
-		refuse();
-	}
 	int increment_result = rollback_increment(hdr->version - rollback_count);
 	if (increment_result != FLASH_SUCCESS)
 	{
