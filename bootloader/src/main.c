@@ -20,11 +20,7 @@
 #include <string.h>
 #include <blinker.h>
 #include <img_verify.h>
-#include <pubkey.h>
-#include <uECC.h>
 #include <uart.h>
-
-#define APP_HEADER_ADDR 0x08020000u
 
 /* System Control Block */
 #define SCB_VTOR        (*(volatile uint32_t *)0xE000ED08u)
@@ -84,8 +80,8 @@ int main(void)
 	uint32_t boot_slot_base = (count_pointer & 1) ? SLOT_B_ADDR  : SLOT_A_ADDR; // Alternate between two slots based on the boot pointer count
 
 	const img_header_t *hdr = (const img_header_t *)(boot_slot_base);
-	flash_error_status status = verify_slot(boot_slot_base, hdr);
-	if (status != FLASH_SUCCESS)
+	verify_status status = verify_slot(boot_slot_base);
+	if (status != VERIFICATION_SUCCESS)
 	{
 		refuse();
 	}

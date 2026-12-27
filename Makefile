@@ -19,8 +19,12 @@ MICRO_ECC_SRC := ./bootloader/third_party/micro-ecc/uECC.c
 MICRO_ECC_TEST := ./tests/ECC_Test/test_ecc.c
 DUMP_FORMAT_SRC := ./tests/Format_Test/dump_format.c
 FLASH_TEST_SRC := ./tests/Flash_Test/flash_test.c ./tests/Flash_Test/fake_flash.c ./bootloader/src/flash.c
-ENGINE_TEST_SRC := ./tests/Engine_Test/engine_test.c ./tests/Flash_Test/fake_flash.c ./bootloader/src/update_engine.c ./bootloader/src/flash.c ./bootloader/src/update_engine.c ./bootloader/src/flash.c
-
+ENGINE_TEST_SRC := ./tests/Engine_Test/engine_test.c \
+                   ./tests/Engine_Test/fake_verify.c \
+                   ./tests/Flash_Test/fake_flash.c \
+                   ./bootloader/src/update_engine.c \
+                   ./bootloader/src/flash.c
+				   
 OUT := ./tests/SHA_Test/test_sha256.exe
 OUT_ECC := ./tests/ECC_Test/test_ecc.exe
 OUT_FMT := ./tests/Format_Test/dump_format.exe

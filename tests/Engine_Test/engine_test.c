@@ -2,6 +2,7 @@
 #include "img_header.h"
 #include "fake_flash.h"
 #include "flash.h"
+#include "fake_verify.h"
 #include <stdio.h>
 #include <stdint.h>
 
@@ -180,6 +181,14 @@ static void engine_chunk_test_rejects_one_past_end()
     CHECK(st == ENGINE_OVERRUN, "Chunk should fail with one past end, got Status code : %d", (int)st);
 }
 
+static void engine_finish_test_refuses_without_begin()
+{
+    engine_idle(); 
+
+    engine_status st = engine_finish();
+    CHECK(st == ENGINE_NOT_ACTIVE, "\nFinish should fail without begin, got Status code : %d", (int)st);
+}
+
 int main(void)
 {   
     printf("\n1. Starting engine_begin test\n");
@@ -198,6 +207,8 @@ int main(void)
     engine_chunk_test_rejects_overrun();
     engine_chunk_test_accepts_exact_fill();
     engine_chunk_test_rejects_one_past_end();
+
+    engine_finish_test_refuses_without_begin();
     
     printf("\033[38;5;208m\n%u checks, %u failures\n\033[0m\n", checks_run, checks_failed);
 

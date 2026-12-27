@@ -5,8 +5,9 @@
 #include <pubkey.h>
 #include <uECC.h>
 
-flash_error_status verify_slot(uint32_t slot_base, const img_header_t *hdr)
+verify_status verify_slot(uint32_t slot_base)
 {
+    const img_header_t *hdr = (const img_header_t *)(slot_base);
 	const uint8_t *body     = (const uint8_t *)(slot_base + IMG_HEADER_SIZE);
 
     if(hdr->magic != IMG_MAGIC)
@@ -42,5 +43,5 @@ flash_error_status verify_slot(uint32_t slot_base, const img_header_t *hdr)
 		return VERIFICATION_VERSION_FAILED; // Version is older than the rollback count
 	}
 
-	return FLASH_SUCCESS;
+	return VERIFICATION_SUCCESS;
 }
