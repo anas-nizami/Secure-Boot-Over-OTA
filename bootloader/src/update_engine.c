@@ -58,3 +58,28 @@ void engine_abort(void)
 {
     eng.active = 0;
 }
+
+engine_status engine_finish(void)
+{
+    if (!eng.active) {
+        return ENGINE_NOT_ACTIVE;
+    }
+
+    if (eng.written != eng.total_len) {
+        return ENGINE_INCOMPLETE;
+    }
+
+    const img_header_t *hdr = (const img_header_t *)(eng.target_base);
+    flash_error_status st = verify_slot(eng.target_base, hdr);
+    if (st != FLASH_SUCCESS) {
+        return ENGINE_VERIFY_FAILED;
+    }
+
+    if(boot_pointer_switch() != FLASH_SUCCESS) {
+        return ENGINE_FLASH_ERROR;
+    }
+
+    eng.active = 0;
+
+    return ENGINE_OK;
+}
