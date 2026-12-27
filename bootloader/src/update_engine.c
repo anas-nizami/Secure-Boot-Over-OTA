@@ -70,8 +70,8 @@ engine_status engine_finish(void)
         return ENGINE_INCOMPLETE;
     }
 
-    verify_status st = verify_slot(eng.target_base);
-    if (st != VERIFICATION_SUCCESS) {
+    if (verify_slot(eng.target_base) != VERIFY_OK)
+    {
         return ENGINE_VERIFY_FAILED;
     }
 
