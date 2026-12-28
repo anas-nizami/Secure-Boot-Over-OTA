@@ -5,7 +5,6 @@
  * @version 0.1
  * @date 2026-12-27
  * 
- *
   ----------------                   -----------
   uint8_t buf[...]                   static uint8_t script[64*1024]
   (test assembles frames here)       (the fake's private copy)
@@ -20,6 +19,13 @@
 #include "fake_uart.h"
 #include "common_test_infra.h"
 
+/**
+ * @brief Build a START frame: 'S' followed by the total transfer length.
+ *
+ * @param buf        Destination, at least 5 bytes.
+ * @param total_len  Header + body in bytes, written little-endian into buf[1..4].
+ * @return Bytes written (always 5).
+ */
 static uint32_t put_start(uint8_t *buf, uint32_t total_len)
 {
     buf[0] = 'S';
@@ -30,6 +36,15 @@ static uint32_t put_start(uint8_t *buf, uint32_t total_len)
     return 5u;
 }
 
+/**
+ * @brief Build a DATA frame: 'D', frame index, payload length, then the payload.
+ *
+ * @param buf      Destination, at least 4 + len bytes.
+ * @param index    Frame sequence number, written little-endian into buf[1..2].
+ * @param payload  Source bytes, copied to buf[4] onward.
+ * @param len      Payload length, 0..60.
+ * @return Bytes written (4 + len).
+ */
 static uint32_t put_data(uint8_t *buf, uint16_t index, const uint8_t *payload, uint8_t len)
 {
     buf[0] = 'D';
@@ -40,12 +55,27 @@ static uint32_t put_data(uint8_t *buf, uint16_t index, const uint8_t *payload, u
     return 4u + (uint32_t)len;
 }
 
+/**
+ * @brief Build a DONE frame: a single 'E' byte.
+ *
+ * @param buf  Destination, at least 1 byte.
+ * @return Bytes written (always 1).
+ */
 static uint32_t put_done(uint8_t *buf)
 {
     buf[0] = 'E';
     return 1u;
 }
 
+/**
+ * @brief Compare two byte arrays, reporting index, expected and actual for each
+ *        mismatch rather than stopping at the first.
+ *
+ * @param got     Bytes produced by the code under test.
+ * @param expect  Bytes the test requires.
+ * @param n       Count to compare; both arrays must hold at least this many.
+ * @param what    Short label for the failure message, e.g. "header" or "payload".
+ */
 static void check_bytes(const uint8_t *got, const uint8_t *expect, uint32_t n, const char *what)
 {
     for (uint32_t i = 0; i < n; i++) {
@@ -54,22 +84,25 @@ static void check_bytes(const uint8_t *got, const uint8_t *expect, uint32_t n, c
     }
 }
 
-static void put_start_test_encodes_little_endian()
+/**
+ * @brief put_start writes 'S' and encodes total_len least-significant byte first.
+ */
+static void put_start_test_encodes_little_endian(void)
 {
     uint8_t buf[64];
     uint8_t expected_result[] = {0x53, 0x78,0x56, 0x34, 0x12};
     fake_uart_reset();
     uint32_t len = put_start(buf, 0x12345678);
-    fake_uart_script(buf, len);
     CHECK(len == 5u, "\nLen should succeed, Len actual number : %d", (int)len);
 
-    for(int i = 0; i < 5; i++)
-    {
-        CHECK(buf[i] == expected_result[i], "\nWrite should succeed");
-    }
+    check_bytes(buf, expected_result, 5u, "start");
 }
 
-static void put_data_test_encodes_header_and_payload()
+/**
+ * @brief put_data writes the four header bytes in order and copies the payload
+ *        to offset 4, with the index little-endian.
+ */
+static void put_data_test_encodes_header_and_payload(void)
 {
     uint8_t buf[16];
     uint8_t expected_header[] = {0x44, 0x02,0x01, 0x04};
@@ -80,19 +113,14 @@ static void put_data_test_encodes_header_and_payload()
 
     CHECK(len == 8u, "\nHeader and payload Len test should succeed");
     
-    for(int i = 0; i < 4; i++)
-    {
-        CHECK(buf[i] == expected_header[i], "\nHeader check failed"); //'D', index low, index high, len
-    }
-
-    for(int i = 4; i < 8; i++)
-    {
-        CHECK(buf[i] == expected_payload[i], "\nPayload check failed");
-    }
-
+    check_bytes(&buf[0], expected_header,  4u, "header");
+    check_bytes(&buf[4], expected_payload, 4u, "payload");
 }
 
-static void put_done_test_encodes_single_byte()
+/**
+ * @brief put_done writes exactly one byte, 'E'.
+ */
+static void put_done_test_encodes_single_byte(void)
 {
     uint8_t buf[2];
     uint8_t n = put_done(buf);
@@ -100,6 +128,9 @@ static void put_done_test_encodes_single_byte()
     CHECK(buf[0] == 0x45, "Buff value 0 failed");  //-- Ascii value of 'E'
 }
 
+/**
+ * @brief Scripted bytes are returned one at a time, in the order supplied.
+ */
 static void uart_getc_timeout_test_reads_scripted_bytes_in_order(void)
 {
     uint8_t buf[8];
@@ -107,7 +138,7 @@ static void uart_getc_timeout_test_reads_scripted_bytes_in_order(void)
 
     fake_uart_reset();
     uint32_t n = put_start(buf, 0x12345678);
-    fake_uart_script(buf, n);
+    fake_uart_script(buf, n);              /* <- this belongs here */
 
     for (uint32_t i = 0; i < n; i++) {
         CHECK(uart_getc_timeout(100, &b) == UART_OK, "read %u should succeed", i);
@@ -115,7 +146,12 @@ static void uart_getc_timeout_test_reads_scripted_bytes_in_order(void)
     }
 }
 
-static void uart_getc_timeout_test_returns_timeout_when_exhausted()
+/**
+ * @brief Once the script is exhausted the fake reports UART_TIMEOUT instead of
+ *        returning stale bytes. The drain loop is asserted too, so the test
+ *        cannot pass by timing out on the very first read.
+ */
+static void uart_getc_timeout_test_returns_timeout_when_exhausted(void)
 {
     uint8_t buf[5] = { 0x11, 0x22, 0x33, 0x44, 0x55 };
     uint8_t b;
@@ -130,6 +166,10 @@ static void uart_getc_timeout_test_returns_timeout_when_exhausted()
 
 }
 
+/**
+ * @brief Every byte passed to uart_putc is recorded, including non-ASCII values
+ *        such as a NAK reason code.
+ */
 static void uart_putc_test_records_sent_bytes(void)
 {
     const uint8_t expect[3] = { 0x41, 0x4E, 0x03 };
@@ -144,6 +184,10 @@ static void uart_putc_test_records_sent_bytes(void)
     check_bytes(fake_uart_sent(), expect, 3u, "sent");
 }
 
+/**
+ * @brief fake_uart_reset clears both directions — the script to be read and the
+ *        record of what was sent — so one test cannot leak state into the next.
+ */
 static void fake_uart_reset_test_clears_both_buffers(void)
 {
     uint8_t buf[5] = { 0x11, 0x22, 0x33, 0x44, 0x55 };
@@ -174,13 +218,13 @@ int main()
 
     if (checks_failed == 0) {
         printf("\033[1;32m");
-        printf("**ALL ENGINE TESTS PASSED!**\n\n\n");
+        printf("**ALL TRANSPORT TESTS PASSED!**\n\n");
         printf("\033[0m");
         return 0;
     }else
     {
         printf("\033[1;31m");
-        printf("**ONE OR MORE ENGINE TESTS FAILED!**\n\n\n");
+        printf("**ONE OR MORE TRANSPORT TESTS FAILED!**\n\n");
         printf("\033[0m");
         return 1;
     }

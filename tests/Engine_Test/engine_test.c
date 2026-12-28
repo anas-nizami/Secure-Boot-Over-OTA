@@ -7,20 +7,34 @@
 #include <stdint.h>
 #include "common_test_infra.h"
 
-static void engine_idle(void)          /* known starting point */
+/**
+ * @brief Return the fake flash, the engine and the fake verifier to a known
+ *        idle state. Every test starts here, so no test can inherit another's
+ *        leftovers.
+ */
+static void engine_idle(void)
 {
     fake_flash_reset();
     engine_abort();
     fake_verify_set(VERIFY_OK);     /* <- so one test can't poison the next */
 }
 
-static void dirty_slots(void)          /* so "erased" is observable */
+/**
+ * @brief Clear one byte in each slot so that "erased" is observable. An erased
+ *        slot and a slot nothing ever touched both read 0xFF, so without this
+ *        an erase assertion passes whether or not the erase ran.
+ */
+static void dirty_slots(void)
 {
     fake_flash_write(SLOT_A_ADDR, 0x00);
     fake_flash_write(SLOT_B_ADDR, 0x00);
 }
 
-static void engine_begin_test_erases_inactive_slot()
+/**
+ * @brief With the boot pointer even, slot A is active, so engine_begin erases
+ *        slot B and leaves slot A untouched.
+ */
+static void engine_begin_test_erases_inactive_slot(void)
 {
     engine_idle(); 
     dirty_slots();
@@ -34,7 +48,12 @@ static void engine_begin_test_erases_inactive_slot()
     CHECK(slot_b_byte == 0xFF, "Slot B should be erased, got %02X", slot_b_byte);
 }
 
-static void engine_begin_test_targets_slot_a_when_b_active()
+/**
+ * @brief With the boot pointer odd, the target inverts: slot A is erased and
+ *        slot B — the one currently booting — is left alone. Catches a slot
+ *        expression copied from main.c without inverting it.
+ */
+static void engine_begin_test_targets_slot_a_when_b_active(void)
 {
     engine_idle(); 
     boot_pointer_switch();
@@ -50,7 +69,11 @@ static void engine_begin_test_targets_slot_a_when_b_active()
     CHECK(slot_b_byte == 0x00, "Slot B should be untouched, got %02X", slot_b_byte);
 }
 
-static void engine_begin_test_refuses_second_call()
+/**
+ * @brief A second engine_begin while a transfer is already running is refused
+ *        with ENGINE_BUSY rather than silently restarting it.
+ */
+static void engine_begin_test_refuses_second_call(void)
 {
     engine_idle(); 
 
@@ -61,7 +84,10 @@ static void engine_begin_test_refuses_second_call()
     CHECK(st == ENGINE_BUSY, "second begin should be BUSY, got Status code : %d", (int)st);
 }
 
-static void engine_begin_test_rejects_header_only_length()
+/**
+ * @brief A total_len of exactly the header size carries no body and is refused.
+ */
+static void engine_begin_test_rejects_header_only_length(void)
 {
     engine_idle(); 
 
@@ -69,7 +95,11 @@ static void engine_begin_test_rejects_header_only_length()
     CHECK(st == ENGINE_BAD_LENGTH, "\nBegin should fail with bad length, got Status code : %d", (int)st);
 }
 
-static void engine_begin_test_rejects_oversize_length()
+/**
+ * @brief A total_len one byte past the slot is refused, so no transfer can be
+ *        started that could not fit.
+ */
+static void engine_begin_test_rejects_oversize_length(void)
 {
     engine_idle(); 
 
@@ -77,7 +107,11 @@ static void engine_begin_test_rejects_oversize_length()
     CHECK(st == ENGINE_BAD_LENGTH, "\nBegin should fail with bad length, got Status code : %d", (int)st);
 }
 
-static void engine_begin_test_accepts_exact_slot_size()
+/**
+ * @brief A total_len of exactly the slot size is legal. Sits on the other side
+ *        of the same boundary as the oversize test.
+ */
+static void engine_begin_test_accepts_exact_slot_size(void)
 {
     engine_idle(); 
 
@@ -85,7 +119,11 @@ static void engine_begin_test_accepts_exact_slot_size()
     CHECK(st == ENGINE_OK, "\nBegin should succeed, got Status code : %d", (int)st);
 }
 
-static void engine_chunk_test_refuses_without_begin()
+/**
+ * @brief engine_chunk without a preceding engine_begin is refused with
+ *        ENGINE_NOT_ACTIVE and writes nothing.
+ */
+static void engine_chunk_test_refuses_without_begin(void)
 {
     engine_idle(); 
 
@@ -94,7 +132,10 @@ static void engine_chunk_test_refuses_without_begin()
     CHECK(st == ENGINE_NOT_ACTIVE, "\nChunk should fail without begin, got Status code : %d", (int)st);
 }
 
-static void engine_chunk_test_writes_at_offset_zero()
+/**
+ * @brief The first chunk lands at the base of the target slot.
+ */
+static void engine_chunk_test_writes_at_offset_zero(void)
 {
     engine_idle(); 
     engine_begin(1024);
@@ -108,7 +149,12 @@ static void engine_chunk_test_writes_at_offset_zero()
     CHECK(read_byte == data[0], "Byte 0 mismatch: expected %02X, got %02X", data[0], read_byte);
 }
 
-static void engine_chunk_test_appends_at_written_offset()
+/**
+ * @brief A second chunk lands after the first rather than on top of it, and the
+ *        first chunk's bytes survive. This is the test that fails if `written`
+ *        never advances.
+ */
+static void engine_chunk_test_appends_at_written_offset(void)
 {
     engine_idle(); 
     engine_begin(1024);
@@ -125,7 +171,11 @@ static void engine_chunk_test_appends_at_written_offset()
     CHECK(fake_flash_read(SLOT_B_ADDR + 0) == 0xAB, "first chunk should survive, got %02X", fake_flash_read(SLOT_B_ADDR + 0));
 }
 
-static void engine_chunk_test_rejects_overrun()
+/**
+ * @brief A chunk larger than the whole declared transfer is refused before any
+ *        byte is programmed.
+ */
+static void engine_chunk_test_rejects_overrun(void)
 {
     engine_idle(); 
     engine_begin(1024);
@@ -136,6 +186,11 @@ static void engine_chunk_test_rejects_overrun()
     CHECK(st == ENGINE_OVERRUN, "Chunk should fail with overrun, got Status code : %d", (int)st);
 }
 
+/**
+ * @brief A chunk that exactly fills the declared length is accepted, the first
+ *        and last bytes land, and a further chunk is then refused — proving
+ *        `written` ended at exactly total_len.
+ */
 static void engine_chunk_test_accepts_exact_fill(void)
 {
     engine_idle();
@@ -157,7 +212,11 @@ static void engine_chunk_test_accepts_exact_fill(void)
           "slot is full, a further chunk must refuse");
 }
 
-static void engine_chunk_test_rejects_one_past_end()
+/**
+ * @brief One byte past the declared length is refused. The other side of the
+ *        boundary that exact_fill accepts.
+ */
+static void engine_chunk_test_rejects_one_past_end(void)
 {
     engine_idle(); 
     engine_begin(1024);
@@ -168,7 +227,11 @@ static void engine_chunk_test_rejects_one_past_end()
     CHECK(st == ENGINE_OVERRUN, "Chunk should fail with one past end, got Status code : %d", (int)st);
 }
 
-static void engine_finish_test_refuses_without_begin()
+/**
+ * @brief engine_finish without a preceding engine_begin is refused with
+ *        ENGINE_NOT_ACTIVE.
+ */
+static void engine_finish_test_refuses_without_begin(void)
 {
     engine_idle(); 
 
