@@ -5,20 +5,7 @@
 #include "fake_verify.h"
 #include <stdio.h>
 #include <stdint.h>
-
-static unsigned checks_run;
-static unsigned checks_failed;
-
-#define CHECK(cond, ...)                        \
-    do {                                        \
-        checks_run++;                           \
-        if (!(cond)) {                          \
-            checks_failed++;                    \
-            printf("  FAIL: ");                 \
-            printf(__VA_ARGS__);                \
-            printf("\n");                       \
-        }                                       \
-    } while (0)
+#include "common_test_infra.h"
 
 static void engine_idle(void)          /* known starting point */
 {
