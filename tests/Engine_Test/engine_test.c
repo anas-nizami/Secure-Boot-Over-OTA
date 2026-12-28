@@ -239,6 +239,67 @@ static void engine_finish_test_refuses_without_begin(void)
     CHECK(st == ENGINE_NOT_ACTIVE, "\nFinish should fail without begin, got Status code : %d", (int)st);
 }
 
+/**
+ * @brief A complete, verified transfer commits: finish returns OK and the boot
+ *        pointer advances by exactly one, so the next boot selects the slot
+ *        just written.
+ */
+static void engine_finish_test_commits_on_success(void)
+{
+    engine_idle();
+    engine_begin(1024);
+
+    uint8_t data[1024] = {0};
+    data[0]    = 0xAB;
+    data[1023] = 0xCD;
+    engine_chunk(data, 1024);
+
+    engine_status st = engine_finish();
+    CHECK(st == ENGINE_OK, "finish should succeed, got %d", (int)st);
+    CHECK(boot_pointer_get() == 1, "pointer should advance by exactly 1, got %u",
+          (unsigned)boot_pointer_get());
+}
+
+/**
+ * @brief An image that fails verification is not committed: finish reports
+ *        ENGINE_VERIFY_FAILED and the boot pointer does not move.
+ */
+static void engine_finish_test_rejects_unverifiable_image(void)
+{
+    engine_idle();
+    engine_begin(1024);
+
+    uint8_t data[1024] = {0};
+    engine_chunk(data, 1024);
+
+    fake_verify_set(VERIFY_SIGNATURE_FAILED);
+
+    engine_status st = engine_finish();
+    CHECK(st == ENGINE_VERIFY_FAILED, "finish should reject, got %d", (int)st);
+    CHECK(boot_pointer_get() == 0, "pointer must not move, got %u",
+          (unsigned)boot_pointer_get());
+}
+
+/**
+ * @brief A failed finish leaves the engine active. The caller decides whether
+ *        to retry or abort, so a second begin is refused with ENGINE_BUSY.
+ */
+static void engine_finish_test_stays_active_after_failure(void)
+{
+    engine_idle();
+    engine_begin(1024);
+
+    uint8_t data[1024] = {0};
+    engine_chunk(data, 1024);
+
+    fake_verify_set(VERIFY_SIGNATURE_FAILED);
+    engine_finish();
+
+    engine_status st = engine_begin(1024);
+    CHECK(st == ENGINE_BUSY, "engine should stay active after a failed finish, got %d",
+          (int)st);
+}
+
 int main(void)
 {   
     printf("\n1. Starting engine_begin test\n");
@@ -258,7 +319,11 @@ int main(void)
     engine_chunk_test_accepts_exact_fill();
     engine_chunk_test_rejects_one_past_end();
 
+    printf("3. Starting engine_finish Test\n");
     engine_finish_test_refuses_without_begin();
+    engine_finish_test_commits_on_success();
+    engine_finish_test_rejects_unverifiable_image();
+    engine_finish_test_stays_active_after_failure();
     
     printf("\033[38;5;208m\n%u checks, %u failures\n\033[0m\n", checks_run, checks_failed);
 
