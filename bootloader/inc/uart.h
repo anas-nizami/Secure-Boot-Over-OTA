@@ -24,9 +24,20 @@
 #define USART2_SR 	    (*(volatile uint32_t *)(USART2_BASE + 0x00u))
 #define USART2_DR 	    (*(volatile uint32_t *)(USART2_BASE + 0x04u))
 
+#define USART_SR_ORE   (1U << 3)
+#define USART_SR_RXNE  (1U << 5)
+#define USART_SR_TXE   (1U << 7)
+
+#define SPINS_PER_MS    1600u
+
+typedef enum {
+    UART_OK = 0,
+    UART_TIMEOUT,
+    UART_OVERRUN
+} uart_status;
 
 void uart_init(void);
 void uart_putc(char c);
-int  uart_getc(void);      /* blocking */
+uart_status uart_getc_timeout(uint32_t timeout_ms, uint8_t *out_c);   /* 0-255, or -1 on timeout */
 
 #endif /* UART_H_ */

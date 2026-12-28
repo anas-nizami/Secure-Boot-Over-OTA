@@ -3,7 +3,7 @@
 
 CC := gcc
 PYTHON := python3
-CFLAGS_COMMON := -Wall -Wextra -std=c11
+CFLAGS_COMMON := -Wall -Wextra -std=c11 
 CFLAGS := $(CFLAGS_COMMON) -Werror -I./tests -I./bootloader/SHA_256
 CFLAGS_ECC := $(CFLAGS_COMMON) -Wno-unused-parameter \
               -I./tests -I./bootloader/third_party/micro-ecc -I./bootloader/inc
@@ -11,7 +11,12 @@ CFLAGS_FMT := $(CFLAGS_COMMON) -Werror -I./bootloader/inc
 SAN    := -fsanitize=undefined,address
 LDFLAGS :=
 CFLAGS_ENGINE := $(CFLAGS_COMMON) -Werror -DHOST_TEST \
-                 -I./bootloader/inc -I./tests/Flash_Test -I./tests/Engine_Test
+                 -I./bootloader/inc -I./tests/Flash_Test -I./tests/Engine_Test -I./tests
+
+CFLAGS_TRANSPORT := $(CFLAGS_COMMON) -Werror -DHOST_TEST \
+                    -I./bootloader/inc -I./tests/Transport_Test -I./tests
+
+SAN_TRANSPORT ?=
 
 SHA_SRC := ./bootloader/SHA_256/sha_256.c
 SHA_TEST_SRC:= ./tests/SHA_Test/test_sha256.c ./tests/SHA_Test/parser.c
@@ -23,17 +28,21 @@ ENGINE_TEST_SRC := ./tests/Engine_Test/engine_test.c \
                    ./tests/Engine_Test/fake_verify.c \
                    ./tests/Flash_Test/fake_flash.c \
                    ./bootloader/src/update_engine.c \
-                   ./bootloader/src/flash.c
-				   
+                   ./bootloader/src/flash.c 
+
+TRANSPORT_TEST_SRC := ./tests/Transport_Test/transport_test.c \
+                      ./tests/Transport_Test/fake_uart.c
+
 OUT := ./tests/SHA_Test/test_sha256.exe
 OUT_ECC := ./tests/ECC_Test/test_ecc.exe
 OUT_FMT := ./tests/Format_Test/dump_format.exe
 OUT_FLASH := ./tests/Flash_Test/flash_test.exe
 OUT_ENGINE := ./tests/Engine_Test/engine_test.exe
+OUT_TRANSPORT := ./tests/Transport_Test/transport_test.exe
 
-.PHONY: all run_sha256 run_ecc run_format_sync delete clear test
+.PHONY: all run_sha256 run_ecc run_format_sync run_flash run_engine run_transport delete clear test 
 
-all: $(OUT) $(OUT_ECC) $(OUT_FMT) $(OUT_FLASH) $(OUT_ENGINE)
+all: $(OUT) $(OUT_ECC) $(OUT_FMT) $(OUT_FLASH) $(OUT_ENGINE) $(OUT_TRANSPORT)
 
 $(OUT): $(SHA_SRC) $(SHA_TEST_SRC)
 	$(CC) $(CFLAGS) $(SAN) -o $(OUT) $(SHA_TEST_SRC) $(SHA_SRC) $(LDFLAGS)
@@ -49,6 +58,9 @@ $(OUT_FLASH): $(FLASH_TEST_SRC)
 
 $(OUT_ENGINE): $(ENGINE_TEST_SRC)
 	$(CC) $(CFLAGS_ENGINE) $(SAN_ENGINE) -o $@ $^ $(LDFLAGS)
+
+$(OUT_TRANSPORT): $(TRANSPORT_TEST_SRC)
+	$(CC) $(CFLAGS_TRANSPORT) $(SAN_TRANSPORT) -o $@ $^ $(LDFLAGS)
 
 run_sha256: $(OUT)
 	@echo "Running $(OUT)"
@@ -68,12 +80,16 @@ run_flash: $(OUT_FLASH)
 run_engine: $(OUT_ENGINE)
 	@echo "Running Update Engine Tests"
 	./$(OUT_ENGINE)
+
+run_transport: $(OUT_TRANSPORT)
+	@echo "Running $(OUT_TRANSPORT)"
+	./$(OUT_TRANSPORT)
 	
-test: run_sha256 run_ecc run_format_sync run_flash run_engine
+test: run_sha256 run_ecc run_format_sync run_flash run_engine run_transport
 
 delete:
 	@rm -f $(OUT) $(OUT_ECC) $(OUT_FMT) $(OUT_ENGINE)
-	@rm -f $(OUT_FLASH)
+	@rm -f $(OUT_FLASH) $(OUT_TRANSPORT)
 
 clear: delete all
-	@echo "Rebuilt $(OUT), $(OUT_ECC), $(OUT_FMT), $(OUT_FLASH), $(OUT_ENGINE)"
+	@echo "Rebuilt $(OUT), $(OUT_ECC), $(OUT_FMT), $(OUT_FLASH), $(OUT_ENGINE), $(OUT_TRANSPORT)"

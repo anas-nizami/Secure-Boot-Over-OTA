@@ -56,26 +56,31 @@ void uart_init(void)
 
 void uart_putc(char c) 
 {
-    while (!(USART2_SR & (1 << 7))) { }   /* wait for TXE */
+    while (!(USART2_SR & USART_SR_TXE)) { }   /* wait for TXE */
     USART2_DR = c;
 }
 
-int uart_getc(void) 
+uart_status uart_getc_timeout(uint32_t timeout_ms, uint8_t *out_c)
 {
-	uint32_t timeout_counter = TIMEOUT;
+    uint32_t spins = timeout_ms * SPINS_PER_MS;
 
-	if (USART2_SR & (1U << 3))
-	{
-	    volatile uint32_t dummy = USART2_SR;
-		dummy = USART2_DR;
-		(void)dummy;      	  /* clearing sequence */
-	    return -2;            /* overrun */
-	}
+    while (spins > 0u) {
+        uint32_t sr = USART2_SR;              /* one read, both flags */
 
-    while (!(USART2_SR & (1U << 5)))
-	{
-    	if (--timeout_counter == 0)
-    		return -1;
-    }   /* wait for RXNE */
-    return (int)(USART2_DR & 0xFF);
+        if (sr & USART_SR_ORE) {                 /* ORE - overrun */
+            volatile uint32_t dummy = USART2_SR;
+            dummy = USART2_DR;
+            (void)dummy;                      /* clearing sequence */
+            return UART_OVERRUN;
+        }
+
+        if (sr & USART_SR_RXNE) {                 /* RXNE */
+            *out_c = (uint8_t)(USART2_DR & 0xFF);
+            return UART_OK;
+        }
+
+        spins--;
+    }
+
+    return UART_TIMEOUT;
 }
