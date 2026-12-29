@@ -9,7 +9,8 @@ typedef enum {
     VERIFY_IMAGE_LENGTH_FAILED,
     VERIFY_HASH_FAILED,
     VERIFY_SIGNATURE_FAILED,
-    VERIFY_VERSION_FAILED
+    VERIFY_VERSION_FAILED,
+    VERIFY_SUCCESS
 } verify_status;
 
 verify_status verify_slot(uint32_t slot_base);

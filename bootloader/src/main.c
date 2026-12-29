@@ -20,7 +20,9 @@
 #include <string.h>
 #include <blinker.h>
 #include <img_verify.h>
+#include <img_header.h>
 #include <uart.h>
+#include <flash.h>
 
 /* System Control Block */
 #define SCB_VTOR        (*(volatile uint32_t *)0xE000ED08u)
@@ -81,7 +83,7 @@ int main(void)
 
 	const img_header_t *hdr = (const img_header_t *)(boot_slot_base);
 	verify_status status = verify_slot(boot_slot_base);
-	if (status != VERIFICATION_SUCCESS)
+	if (status != VERIFY_SUCCESS)
 	{
 		refuse();
 	}
