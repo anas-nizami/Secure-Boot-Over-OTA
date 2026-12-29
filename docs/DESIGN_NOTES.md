@@ -271,8 +271,9 @@ value reveals which slot the image was linked for. During development this
 caught both a wrong-address flash and two CubeIDE projects sharing one linker
 script, neither of which produced an error at build or flash time.
 
-**One primitive, both tallies.** The rollback counter and the boot pointer
-are the same structure in different sectors, so they share one
+### One primitive, both tallies
+
+The rollback counter and the boot pointer are the same structure in different sectors, so they share one
 implementation:
 
 ```c
@@ -302,8 +303,6 @@ writes go in ascending order and only one is ever in flight. Finishing it is
 idempotent — programming a partially cleared byte only clears bits further —
 so a repair interrupted by another power loss simply happens again on the
 next boot.
-
-A repair failure is not fatal and the return value is deliberately not checked in main: the count is already read with the partial counted, which is the safe value, so the only consequence is that the region stays ambiguous until the next attempt.
 
 A repair failure is not fatal and the return value is deliberately not
 checked in `main`: the count is already read with the partial counted, which
@@ -339,28 +338,43 @@ value that was written, which is the permissive direction.
 A validly signed but older image is refused. Signatures prove who built an
 image, not whether it is still safe to run — the counter adds freshness.
 
-**Storage.** Flash sector 4 (`0x08010000`, 64 KB) holds a unary tally:  
-the stored version is the number of leading bytes that are not `0xFF`.
-Flash programming can only clear bits, so incrementing means zeroing one more byte — no erase, no
-read-modify-write.  
-> Capacity: 65,536 increments.  
+The rule is a single comparison, made only once the signature has verified:
+
+```c
+if (hdr->version < rollback_count) { refuse(); }
+```
+
+Equal passes. The ordinary case is rebooting the image already installed,
+whose version matches the floor exactly; only a strictly older image is
+refused.
+
+### Storage
+
+Flash sector 4 (`0x08010000`, 64 KB) holds a unary tally: the stored version
+is the number of leading bytes that are not `0xFF`. Flash programming can only
+clear bits, so incrementing means zeroing one more byte — no erase, no
+read-modify-write. Capacity is 65,536 increments.
 
 App updates never touch sector 4, so the counter survives them.
 
-**Order of checks.**
+### The version is checked after the signature, never before
 
-- The version is compared only after the signature verifies. Before that it is untrusted flash.
+Until the signature verifies, the header is untrusted flash and the version
+field holds whatever the image's author put there. Checking it first would
+mean acting on a number from an image that has not been authenticated.
 
-**Header fields are signed.**
+### The signed field set includes the version
 
-- The digest covers `magic, version, img_len,
-reserved` as well as the body. An earlier version signed the body only,
-which let the version be edited to jump the counter without breaking the
-signature.
+The digest covers `magic`, `version`, `img_len` and `reserved` as well as the
+body. An earlier revision signed the body alone, which left the version
+editable: it could be raised to jump the counter, or lowered, without
+breaking the signature. The counter is only as trustworthy as the field it
+compares against.
 
-**Not the same thing as the boot pointer.**
+### Not the same thing as the boot pointer
 
-- Both are unary tallies in flash and both only ever grow, which makes them easy to conflate. They answer different questions and move at different times:
+Both are unary tallies in flash and both only ever grow, which makes them easy
+to conflate. They answer different questions and move at different times:
 
 | | boot pointer (sector 3) | rollback counter (sector 4) |
 | --- | --- | --- |
@@ -372,15 +386,18 @@ signature.
 Merging them does not work even in principle. Slot selection needs exactly +1;
 rollback needs +n, so a version jump of 2 would leave the parity unchanged and
 the slot would never move. And advancing the rollback counter at update time
-would burn the old version while the replacement is still unproven — if the new
-image then failed, the previous working one would sit below the floor and be
-refused, leaving no bootable slot.
+would burn the old version while the replacement is still unproven — if the
+new image then failed, the previous working one would sit below the floor and
+be refused, leaving no bootable slot.
 
-**Known limitation.** The counter is advanced before handing control to the
-application, since the bootloader never runs again afterwards. A new image
-that fails at runtime therefore locks out the older working one. The planned
-fix is a trial boot: the application confirms it is healthy before the
-counter commits, with the MPU preventing the application from writing
+### Known limitation — the counter commits before the application proves itself
+
+The counter is advanced before handing control to the application, since the
+bootloader never runs again afterwards. A new image that fails at runtime
+therefore locks out the older working one.
+
+The planned fix is a trial boot: the application confirms it is healthy before
+the counter commits, with the MPU preventing the application from writing
 sector 4 directly.
 
 ---
