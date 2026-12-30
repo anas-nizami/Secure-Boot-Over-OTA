@@ -38,6 +38,6 @@ typedef enum {
 
 void uart_init(void);
 void uart_putc(char c);
-uart_status uart_getc_timeout(uint32_t timeout_ms, uint8_t *out_c);   /* 0-255, or -1 on timeout */
+uart_status uart_getc_timeout(uint32_t timeout_ms, uint8_t *out_c);
 
 #endif /* UART_H_ */
