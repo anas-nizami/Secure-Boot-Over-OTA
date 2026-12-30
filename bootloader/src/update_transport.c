@@ -1,7 +1,6 @@
 #include "update_engine.h"
+#include "update_transport.h"
 #include "uart.h"
-
-static uint8_t frame[TRANSPORT_MAX_PAYLOAD];
 
 static transport_status from_engine(engine_status e)
 {
@@ -18,18 +17,17 @@ static transport_status from_engine(engine_status e)
 /* every read goes through one place, so the UART -> transport
    error mapping exists exactly once */
 
-static transport_status read_bytes(uint8_t *dst, uint32_t n)
+static transport_status read_bytes(uint8_t *dst, uint32_t n, uint32_t timeOut)
 {
     for(int i = 0; i < n; i++)
     {
-        uart_status status = uart_getc_timeout(FRAME_TIMEOUT_MS, &dst[i]);
+        uart_status status = uart_getc_timeout(timeOut, &dst[i]);
         if(status == UART_TIMEOUT)
             return TRANSPORT_TIMEOUT;
         
         if(status == UART_OVERRUN)
             return TRANSPORT_UART_ERROR;
     }
-
     return TRANSPORT_OK;
 }
 
@@ -45,18 +43,20 @@ transport_status update_transport_run(void)
 {
     transport_state state = IDLE;
     uint32_t expected_index = 0;
+    uint8_t type;
 
-    payload[TRANSPORT_MAX_PAYLOAD];
-    hdr[4];
+    uint8_t payload[TRANSPORT_MAX_PAYLOAD];
+    uint8_t hdr[4];
 
     while(1)
     {
         uint32_t timeOut = (state == IDLE) ? TRANSPORT_HANDSHAKE_MS : TRANSPORT_FRAME_MS;
-        transport_status st = read_bytes(&type, 1, timeout);
+        transport_status st = read_bytes(&type, 1, timeOut);
+        engine_status e;
 
         if(st == TRANSPORT_TIMEOUT && state == IDLE)
         {
-            return TRANSPORT_NO_UPDATE          // the only path that must not NAK
+            return TRANSPORT_NO_UPDATE;          // the only path that must not NAK
         }
 
         if(st != TRANSPORT_OK)
@@ -64,7 +64,7 @@ transport_status update_transport_run(void)
             return fail_message(st);
         }
 
-        switch (expression)
+        switch (type)
         {
         case 'S':
             if(state != IDLE)
@@ -73,12 +73,12 @@ transport_status update_transport_run(void)
             st = read_bytes(hdr, 4, TRANSPORT_FRAME_MS);
             if(st != TRANSPORT_OK)
                 return fail_message(st);
-            total_len =  (uint32_t)hdr[0]
+            uint32_t total_len =  (uint32_t)hdr[0]
                       | ((uint32_t)hdr[1] <<  8)
                       | ((uint32_t)hdr[2] << 16)
                       | ((uint32_t)hdr[3] << 24);
 
-            engine_status e = engine_begin (total_len);
+            e = engine_begin (total_len);
             if(e != ENGINE_OK)
                 return fail_message(from_engine(e));
             
@@ -100,34 +100,38 @@ transport_status update_transport_run(void)
             uint32_t index = (uint16_t)hdr[0] | ((uint16_t)hdr[1] << 8);
             uint32_t len = hdr[2];
 
-            if(len == 0 | len > TRANSPORT_MAX_PAYLOAD)
+            if(len == 0 || len > TRANSPORT_MAX_PAYLOAD)
                 return fail_message(TRANSPORT_BAD_PAYLOAD_LEN);
             
             if(index != expected_index)
                 return fail_message(TRANSPORT_INDEX_GAP);
             
-            st = read_bytes(payload, len, TRANSPORT_FRAME_MS)
+            st = read_bytes(payload, len, TRANSPORT_FRAME_MS);
             if(st != TRANSPORT_OK)
-                return fail(st);
+                return fail_message(st);
 
-            engine_status e = engine_chunk(payload, len)
+            e = engine_chunk(payload, len);
             if(e != ENGINE_OK)
-                return fail(from_engine(e));
+                return fail_message(from_engine(e));
 
             expected_index++;
             uart_putc('A');
+            break;
+
         case 'E':
             if(state != RECEIVING)
-                return fail(TRANSPORT_UNEXPECTED_FRAME)
+                return fail_message(TRANSPORT_UNEXPECTED_FRAME);
 
             engine_status e = engine_finish();
             if(e != ENGINE_OK)
-                return fail(from_engine(e));
+                return fail_message(from_engine(e));
 
             uart_putc('A');
             return TRANSPORT_OK;
+            break;
+
         default:
-            return fail(TRANSPORT_BAD_FRAME);
+            return fail_message(TRANSPORT_BAD_FRAME);
             break;
         }
     }
