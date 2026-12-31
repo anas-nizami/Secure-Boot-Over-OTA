@@ -14,7 +14,7 @@ jobs:
           sudo apt-get update && sudo apt-get install -y gcc-arm-none-eabi
           arm-none-eabi-gcc -c -std=c11 -Wall -Wextra -Werror \
             -mcpu=cortex-m4 -mthumb \
-            -I./bootloader/inc -I./bootloader/SHA_256 \
+            -I./bootloader/inc -I./bootloader/SHA_256 \ 
             -I./bootloader/third_party/micro-ecc \
             bootloader/src/img_verify.c -o /dev/null
   Engine_test:
