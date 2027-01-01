@@ -31,7 +31,9 @@ ENGINE_TEST_SRC := ./tests/Engine_Test/engine_test.c \
                    ./bootloader/src/flash.c 
 
 TRANSPORT_TEST_SRC := ./tests/Transport_Test/transport_test.c \
-                      ./tests/Transport_Test/fake_uart.c
+                      ./tests/Transport_Test/fake_uart.c \
+					  ./tests/Transport_Test/fake_engine.c \
+                      ./bootloader/src/update_transport.c
 
 OUT := ./tests/SHA_Test/test_sha256.exe
 OUT_ECC := ./tests/ECC_Test/test_ecc.exe

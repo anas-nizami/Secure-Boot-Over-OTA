@@ -18,6 +18,7 @@
 #include "uart.h"
 #include "fake_uart.h"
 #include "common_test_infra.h"
+#include "fake_engine.h"
 
 /**
  * @brief Build a START frame: 'S' followed by the total transfer length.
@@ -65,6 +66,16 @@ static uint32_t put_done(uint8_t *buf)
 {
     buf[0] = 'E';
     return 1u;
+}
+
+/**
+ * @brief SETUP Transport Idle 
+ * 
+ */
+static void transport_idle(void)
+{
+    fake_uart_reset();
+    fake_engine_reset();
 }
 
 /**
@@ -203,6 +214,111 @@ static void fake_uart_reset_test_clears_both_buffers(void)
     CHECK(uart_getc_timeout(100, &b) == UART_TIMEOUT, "script should be empty after reset");
 }
 
+static void run_test_completes_single_frame_image()
+{
+    transport_idle();
+    uint32_t body[60];
+    for(uint32_t i = 0; i < 60; i++)
+    {
+        body[i] = i;
+    }
+    uint32_t n = 0;
+    n = put_start(&script[n], 60);
+    n += put_data (&script[n], 0, body, 60);
+    n += put_done (&script[n]);
+    fake_uart_script(script, n);
+
+    transport_status st = update_transport_run(void);
+
+    CHECK(st == TRANSPORT_OK);
+    CHECK((begin_calls == 1) && (last_total_len == 60));
+    CHECK((chunk_calls == 1) && (received_len == 60));
+    CHECK(memcmp(received(), body, 60) == 0);
+    CHECK((finish_calls == 1) && (abort_calls == 0));
+    CHECK((sent_len == 3) && (memcmp(sent(), "AAA", 3) == 0));
+}
+
+static void run_test_completes_multi_frame_image()
+{
+    transport_idle();
+    uint32_t body[180];
+    uint8_t script[512];
+    uint32_t n = 0;
+    for(uint32_t i = 0; i < 180; i++)
+    {
+        body[i] = (uint8_t)i;
+    }
+    n += put_start(&script[n], 180);
+    n += put_data (&script[n], 0, &body[0],   60);
+    n += put_data (&script[n], 1, &body[60],  60);
+    n += put_data (&script[n], 2, &body[120], 60);
+    n += put_done (&script[n]);
+
+    fake_uart_script(script, n);
+
+    CHECK(st == TRANSPORT_OK);
+    CHECK((chunk_calls == 3) && (received_len == 180));
+    CHECK(memcmp(received(), body, 180) == 0);
+    CHECK(sent_len == 5);
+}
+
+static void run_test_returns_no_update_on_empty_script()
+{
+    transport_idle();
+
+    transport_status st = update_transport_run(void);
+
+    CHECK(st == TRANSPORT_NO_UPDATE);
+    CHECK(begin_calls == 0);
+    CHECK(abort_calls == 0);
+    CHECK(sent_len == 0);
+}
+
+static void run_test_rejects_data_before_start()
+{
+    transport_idle();
+    uint32_t n = 0;
+    n = put_data(0, body, 8);
+
+    transport_status st = update_transport_run(void);
+
+    CHECK(st == TRANSPORT_UNEXPECTED_FRAME);
+    CHECK((begin_calls == 0) && (chunk_calls == 0));
+    CHECK(abort_calls == 1);
+    CHECK((sent_len == 2) && (sent()[0] == 'N') && (sent()[1] == TRANSPORT_UNEXPECTED_FRAME));
+}
+
+static void run_test_rejects_out_of_order_index()
+{
+    transport_idle();
+    uint32_t n = 0;
+    n += put_start(180);
+    n += put_data(0, &body[0],   60);
+    n += put_data(2, &body[120], 60);
+    
+    transport_status st = update_transport_run(void);
+
+    CHECK(st == TRANSPORT_INDEX_GAP);
+    CHECK(chunk_calls == 1); 
+    CHECK(abort_calls == 1);
+    CHECK(sent_len == 3);
+    CHECK(sent()[2] == TRANSPORT_INDEX_GAP);
+}
+
+static void run_test_maps_begin_failure()
+{
+    transport_idle();
+    fake_engine_set_begin(ENGINE_BAD_LENGTH);
+    put_start(999999);
+
+    transport_status st = update_transport_run(void);
+
+    CHECK(st == TRANSPORT_IMAGE_TOO_LARGE);
+    CHECK((begin_calls == 1) && (chunk_calls == 0));
+    CHECK(abort_calls == 1);
+    CHECK((sent_len == 2) && (sent()[1] == TRANSPORT_IMAGE_TOO_LARGE));
+}
+
 int main()
 {
     printf("\nTransport tests begin\n");
@@ -213,6 +329,14 @@ int main()
     uart_getc_timeout_test_returns_timeout_when_exhausted();
     uart_putc_test_records_sent_bytes();
     fake_uart_reset_test_clears_both_buffers();
+
+    run_test_completes_single_frame_image();
+    run_test_completes_multi_frame_image();
+    run_test_returns_no_update_on_empty_script();
+    run_test_rejects_data_before_start();
+    run_test_rejects_out_of_order_index();
+    run_test_maps_begin_failure();
+
 
     printf("\033[38;5;208m\n%u checks, %u failures\n\033[0m\n", checks_run, checks_failed);
 
