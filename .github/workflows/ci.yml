@@ -5,6 +5,12 @@ on:
     branches: [ master ]
   pull_request:
 jobs:
+  Transport_test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and test update transport
+        run: make run_transport SAN_TRANSPORT="-fsanitize=address,undefined"
   Verify_build:
     runs-on: ubuntu-latest
     steps:
