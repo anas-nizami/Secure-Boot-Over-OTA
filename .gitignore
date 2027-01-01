@@ -6,6 +6,7 @@ keys/*.pem
 
 # Build output
 build/
+compiled/
 *.o
 *.elf
 *.bin

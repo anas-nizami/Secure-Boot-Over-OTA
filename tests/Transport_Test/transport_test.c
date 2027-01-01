@@ -19,6 +19,7 @@
 #include "fake_uart.h"
 #include "common_test_infra.h"
 #include "fake_engine.h"
+#include "update_transport.h"
 
 /**
  * @brief Build a START frame: 'S' followed by the total transfer length.
@@ -217,7 +218,9 @@ static void fake_uart_reset_test_clears_both_buffers(void)
 static void run_test_completes_single_frame_image()
 {
     transport_idle();
-    uint32_t body[60];
+    uint8_t script[512];
+    uint8_t body[60];
+
     for(uint32_t i = 0; i < 60; i++)
     {
         body[i] = i;
@@ -228,22 +231,32 @@ static void run_test_completes_single_frame_image()
     n += put_done (&script[n]);
     fake_uart_script(script, n);
 
-    transport_status st = update_transport_run(void);
+    transport_status st = update_transport_run();
 
-    CHECK(st == TRANSPORT_OK);
-    CHECK((begin_calls == 1) && (last_total_len == 60));
-    CHECK((chunk_calls == 1) && (received_len == 60));
-    CHECK(memcmp(received(), body, 60) == 0);
-    CHECK((finish_calls == 1) && (abort_calls == 0));
-    CHECK((sent_len == 3) && (memcmp(sent(), "AAA", 3) == 0));
+    CHECK(st == TRANSPORT_OK,
+          "expected TRANSPORT_OK, got %d", st);
+    CHECK((fake_engine_begin_calls() == 1) && (fake_engine_last_total_len() == 60),
+          "begin_calls=%u total_len=%u",
+          fake_engine_begin_calls(), fake_engine_last_total_len());
+    CHECK((fake_engine_chunk_calls() == 1) && (fake_engine_received_len() == 60),
+          "chunk_calls=%u received_len=%u",
+          fake_engine_chunk_calls(), fake_engine_received_len());
+    CHECK(memcmp(fake_engine_received(), body, 60) == 0,
+          "payload bytes do not match");
+    CHECK((fake_engine_finish_calls() == 1) && (fake_engine_abort_calls() == 0),
+          "finish_calls=%u abort_calls=%u",
+          fake_engine_finish_calls(), fake_engine_abort_calls());
+    CHECK((fake_uart_sent_len() == 3) && (memcmp(fake_uart_sent(), "AAA", 3) == 0),
+          "sent_len=%u", fake_uart_sent_len());
 }
 
 static void run_test_completes_multi_frame_image()
 {
     transport_idle();
-    uint32_t body[180];
+    uint8_t body[180];
     uint8_t script[512];
     uint32_t n = 0;
+
     for(uint32_t i = 0; i < 180; i++)
     {
         body[i] = (uint8_t)i;
@@ -253,70 +266,125 @@ static void run_test_completes_multi_frame_image()
     n += put_data (&script[n], 1, &body[60],  60);
     n += put_data (&script[n], 2, &body[120], 60);
     n += put_done (&script[n]);
-
     fake_uart_script(script, n);
 
-    CHECK(st == TRANSPORT_OK);
-    CHECK((chunk_calls == 3) && (received_len == 180));
-    CHECK(memcmp(received(), body, 180) == 0);
-    CHECK(sent_len == 5);
+    transport_status st = update_transport_run();
+
+    CHECK(st == TRANSPORT_OK,
+          "expected TRANSPORT_OK, got %d", st);
+    CHECK(fake_engine_chunk_calls() == 3,
+          "chunk_calls = %u", fake_engine_chunk_calls());
+    CHECK(fake_engine_received_len() == 180,
+          "received_len = %u", fake_engine_received_len());
+    CHECK(memcmp(fake_engine_received(), body, 180) == 0,
+          "reassembled image does not match");
+    CHECK(fake_uart_sent_len() == 5,
+          "sent %u bytes, expected 5 ACKs", fake_uart_sent_len());
 }
 
-static void run_test_returns_no_update_on_empty_script()
+static void run_test_returns_no_update_on_empty_script(void)
+{
+    transport_idle();
+    /* nothing scripted — the fake returns UART_TIMEOUT immediately */
+
+    transport_status st = update_transport_run();
+
+    CHECK(st == TRANSPORT_NO_UPDATE,
+          "expected TRANSPORT_NO_UPDATE, got %d", st);
+    CHECK(fake_engine_begin_calls() == 0,
+          "begin_calls = %u", fake_engine_begin_calls());
+    CHECK(fake_engine_abort_calls() == 0,
+          "abort_calls = %u", fake_engine_abort_calls());
+    CHECK(fake_uart_sent_len() == 0,
+          "sent %u bytes, expected silence", fake_uart_sent_len());
+}
+
+static void run_test_rejects_data_before_start(void)
 {
     transport_idle();
 
-    transport_status st = update_transport_run(void);
-
-    CHECK(st == TRANSPORT_NO_UPDATE);
-    CHECK(begin_calls == 0);
-    CHECK(abort_calls == 0);
-    CHECK(sent_len == 0);
-}
-
-static void run_test_rejects_data_before_start()
-{
-    transport_idle();
+    uint8_t  body[8]  = { 1, 2, 3, 4, 5, 6, 7, 8 };
+    uint8_t  script[64];
     uint32_t n = 0;
-    n = put_data(0, body, 8);
 
-    transport_status st = update_transport_run(void);
+    n += put_data(&script[n], 0, body, 8);
+    fake_uart_script(script, n);
 
-    CHECK(st == TRANSPORT_UNEXPECTED_FRAME);
-    CHECK((begin_calls == 0) && (chunk_calls == 0));
-    CHECK(abort_calls == 1);
-    CHECK((sent_len == 2) && (sent()[0] == 'N') && (sent()[1] == TRANSPORT_UNEXPECTED_FRAME));
+    transport_status st = update_transport_run();
+
+    CHECK(st == TRANSPORT_UNEXPECTED_FRAME,
+          "expected TRANSPORT_UNEXPECTED_FRAME, got %d", st);
+    CHECK(fake_engine_begin_calls() == 0,
+          "begin_calls = %u", fake_engine_begin_calls());
+    CHECK(fake_engine_chunk_calls() == 0,
+          "chunk_calls = %u", fake_engine_chunk_calls());
+    CHECK(fake_engine_abort_calls() == 1,
+          "abort_calls = %u", fake_engine_abort_calls());
+    CHECK(fake_uart_sent_len() == 2,
+          "sent %u bytes, expected NAK + reason", fake_uart_sent_len());
+    CHECK(fake_uart_sent()[0] == 'N',
+          "first byte was 0x%02X", fake_uart_sent()[0]);
+    CHECK(fake_uart_sent()[1] == TRANSPORT_UNEXPECTED_FRAME,
+          "reason byte was %u", fake_uart_sent()[1]);
 }
 
-static void run_test_rejects_out_of_order_index()
+static void run_test_rejects_out_of_order_index(void)
 {
     transport_idle();
-    uint32_t n = 0;
-    n += put_start(180);
-    n += put_data(0, &body[0],   60);
-    n += put_data(2, &body[120], 60);
-    
-    transport_status st = update_transport_run(void);
 
-    CHECK(st == TRANSPORT_INDEX_GAP);
-    CHECK(chunk_calls == 1); 
-    CHECK(abort_calls == 1);
-    CHECK(sent_len == 3);
-    CHECK(sent()[2] == TRANSPORT_INDEX_GAP);
+    uint8_t  body[180];
+    uint8_t  script[512];
+    uint32_t n = 0;
+
+    for (uint32_t i = 0; i < 180; i++) {
+        body[i] = (uint8_t)i;
+    }
+
+    n += put_start(&script[n], 180);
+    n += put_data (&script[n], 0, &body[0],   60);
+    n += put_data (&script[n], 2, &body[120], 60);   /* skips index 1 */
+    fake_uart_script(script, n);
+
+    transport_status st = update_transport_run();
+
+    CHECK(st == TRANSPORT_INDEX_GAP,
+          "expected TRANSPORT_INDEX_GAP, got %d", st);
+    CHECK(fake_engine_chunk_calls() == 1,
+          "chunk_calls = %u, frame 2 should not have reached the engine",
+          fake_engine_chunk_calls());
+    CHECK(fake_engine_abort_calls() == 1,
+          "abort_calls = %u", fake_engine_abort_calls());
+    CHECK(fake_uart_sent_len() == 4,
+          "sent %u bytes, expected ACK ACK NAK reason", fake_uart_sent_len());
+    CHECK(fake_uart_sent()[3] == TRANSPORT_INDEX_GAP,
+          "reason byte was %u", fake_uart_sent()[3]);
 }
 
-static void run_test_maps_begin_failure()
+static void run_test_maps_begin_failure(void)
 {
     transport_idle();
     fake_engine_set_begin(ENGINE_BAD_LENGTH);
-    put_start(999999);
 
-    transport_status st = update_transport_run(void);
+    uint8_t  script[64];
+    uint32_t n = 0;
 
-    CHECK(st == TRANSPORT_IMAGE_TOO_LARGE);
-    CHECK((begin_calls == 1) && (chunk_calls == 0));
-    CHECK(abort_calls == 1);
-    CHECK((sent_len == 2) && (sent()[1] == TRANSPORT_IMAGE_TOO_LARGE));
+    n += put_start(&script[n], 999999);
+    fake_uart_script(script, n);
+
+    transport_status st = update_transport_run();
+
+    CHECK(st == TRANSPORT_IMAGE_TOO_LARGE,
+          "expected TRANSPORT_IMAGE_TOO_LARGE, got %d", st);
+    CHECK(fake_engine_begin_calls() == 1,
+          "begin_calls = %u", fake_engine_begin_calls());
+    CHECK(fake_engine_chunk_calls() == 0,
+          "chunk_calls = %u", fake_engine_chunk_calls());
+    CHECK(fake_engine_abort_calls() == 1,
+          "abort_calls = %u", fake_engine_abort_calls());
+    CHECK(fake_uart_sent_len() == 2,
+          "sent %u bytes", fake_uart_sent_len());
+    CHECK(fake_uart_sent()[1] == TRANSPORT_IMAGE_TOO_LARGE,
+          "reason byte was %u", fake_uart_sent()[1]);
 }
 
 int main()

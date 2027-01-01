@@ -12,8 +12,7 @@ static unsigned checks_failed;
         checks_run++;                           \
         if (!(cond)) {                          \
             checks_failed++;                    \
-            printf("  FAIL: ");                 \
-            printf(__VA_ARGS__);                \
+            printf("  FAIL: " __VA_ARGS__);     \
             printf("\n");                       \
         }                                       \
     } while (0)
