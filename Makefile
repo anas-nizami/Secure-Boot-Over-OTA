@@ -31,35 +31,41 @@ ENGINE_TEST_SRC := ./tests/Engine_Test/engine_test.c \
                    ./bootloader/src/flash.c 
 
 TRANSPORT_TEST_SRC := ./tests/Transport_Test/transport_test.c \
-                      ./tests/Transport_Test/fake_uart.c
+                      ./tests/Transport_Test/fake_uart.c \
+					  ./tests/Transport_Test/fake_engine.c \
+                      ./bootloader/src/update_transport.c
 
-OUT := ./tests/SHA_Test/test_sha256.exe
-OUT_ECC := ./tests/ECC_Test/test_ecc.exe
-OUT_FMT := ./tests/Format_Test/dump_format.exe
-OUT_FLASH := ./tests/Flash_Test/flash_test.exe
-OUT_ENGINE := ./tests/Engine_Test/engine_test.exe
-OUT_TRANSPORT := ./tests/Transport_Test/transport_test.exe
+BUILD_DIR	  := compiled
+OUT           := $(BUILD_DIR)/test_sha256.exe
+OUT_ECC       := $(BUILD_DIR)/test_ecc.exe
+OUT_FMT       := $(BUILD_DIR)/dump_format.exe
+OUT_FLASH     := $(BUILD_DIR)/flash_test.exe
+OUT_ENGINE    := $(BUILD_DIR)/engine_test.exe
+OUT_TRANSPORT := $(BUILD_DIR)/transport_test.exe
+
+$(BUILD_DIR):
+	@mkdir -p $(BUILD_DIR)
 
 .PHONY: all run_sha256 run_ecc run_format_sync run_flash run_engine run_transport delete clear test 
 
 all: $(OUT) $(OUT_ECC) $(OUT_FMT) $(OUT_FLASH) $(OUT_ENGINE) $(OUT_TRANSPORT)
 
-$(OUT): $(SHA_SRC) $(SHA_TEST_SRC)
+$(OUT): $(SHA_SRC) $(SHA_TEST_SRC) | $(BUILD_DIR)
 	$(CC) $(CFLAGS) $(SAN) -o $(OUT) $(SHA_TEST_SRC) $(SHA_SRC) $(LDFLAGS)
 
-$(OUT_ECC): $(MICRO_ECC_SRC) $(MICRO_ECC_TEST)
+$(OUT_ECC): $(MICRO_ECC_SRC) $(MICRO_ECC_TEST) | $(BUILD_DIR)
 	$(CC) $(CFLAGS_ECC) $(SAN) -o $(OUT_ECC) $(MICRO_ECC_TEST) $(MICRO_ECC_SRC) $(LDFLAGS)
 
-$(OUT_FMT): $(DUMP_FORMAT_SRC)
+$(OUT_FMT): $(DUMP_FORMAT_SRC) | $(BUILD_DIR)
 	$(CC) $(CFLAGS_FMT) -o $(OUT_FMT) $(DUMP_FORMAT_SRC) $(LDFLAGS)
 
-$(OUT_FLASH): $(FLASH_TEST_SRC)
+$(OUT_FLASH): $(FLASH_TEST_SRC) | $(BUILD_DIR)
 	$(CC) -DHOST_TEST $(CFLAGS_COMMON) -Ibootloader/inc -Itests/Flash_Test -o $@ $^
 
-$(OUT_ENGINE): $(ENGINE_TEST_SRC)
+$(OUT_ENGINE): $(ENGINE_TEST_SRC) | $(BUILD_DIR)
 	$(CC) $(CFLAGS_ENGINE) $(SAN_ENGINE) -o $@ $^ $(LDFLAGS)
 
-$(OUT_TRANSPORT): $(TRANSPORT_TEST_SRC)
+$(OUT_TRANSPORT): $(TRANSPORT_TEST_SRC) | $(BUILD_DIR)
 	$(CC) $(CFLAGS_TRANSPORT) $(SAN_TRANSPORT) -o $@ $^ $(LDFLAGS)
 
 run_sha256: $(OUT)
@@ -72,7 +78,7 @@ run_ecc: $(OUT_ECC)
 
 run_format_sync: $(OUT_FMT)
 	@echo "Running tests/Format_Test/test_format_sync.py"
-	$(PYTHON) ./tests/Format_Test/test_format_sync.py
+	$(PYTHON) ./tests/Format_Test/test_format_sync.py $(OUT_FMT)
 
 run_flash: $(OUT_FLASH)
 	./$(OUT_FLASH)
@@ -90,6 +96,7 @@ test: run_sha256 run_ecc run_format_sync run_flash run_engine run_transport
 delete:
 	@rm -f $(OUT) $(OUT_ECC) $(OUT_FMT) $(OUT_ENGINE)
 	@rm -f $(OUT_FLASH) $(OUT_TRANSPORT)
+	@rm -rf $(BUILD_DIR)
 
 clear: delete all
 	@echo "Rebuilt $(OUT), $(OUT_ECC), $(OUT_FMT), $(OUT_FLASH), $(OUT_ENGINE), $(OUT_TRANSPORT)"
