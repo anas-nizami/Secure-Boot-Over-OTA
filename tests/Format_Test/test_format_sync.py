@@ -20,8 +20,8 @@ import sys
 from pathlib import Path
 
 SCRIPT_DIR = Path(__file__).resolve().parent
-REPO_ROOT = SCRIPT_DIR.parent.parent
-DUMP_BIN = SCRIPT_DIR / 'dump_format.exe'
+REPO_ROOT  = SCRIPT_DIR.parents[1]              # tests/Format_Test -> tests -> root
+DUMP_BIN = Path(sys.argv[1]) if len(sys.argv) > 1 else REPO_ROOT / 'compiled' / 'dump_format.exe'
 
 sys.path.insert(0, str(REPO_ROOT / 'tools'))
 import sign_image  # noqa: E402  (path must be set up first) - reuse the real constants, don't retype them
@@ -44,7 +44,7 @@ EXPECTED_SIZES = {
 
 def get_c_format():
     if not DUMP_BIN.exists():
-        print(f"Error: {DUMP_BIN} not found - build it first (make {DUMP_BIN.name} or make run_format_sync)")
+        print(f"Error: {DUMP_BIN} not found - build it first (make run_format_sync, or make all)")
         sys.exit(1)
     try:
         output = subprocess.check_output([str(DUMP_BIN)], text=True)
