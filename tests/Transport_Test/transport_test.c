@@ -345,7 +345,7 @@ static void run_test_rejects_data_before_start(void)
           "chunk_calls = %u", fake_engine_chunk_calls());
     CHECK(fake_engine_abort_calls() == 1,
           "abort_calls = %u", fake_engine_abort_calls());
-    CHECK(fake_uart_sent_len() == 2,
+    CHECK(fake_uart_sent_len() == NAK_FRAME_LEN,
           "sent %u bytes, expected NAK + reason", fake_uart_sent_len());
     CHECK(fake_uart_sent()[0] == 'N',
           "first byte was 0x%02X", fake_uart_sent()[0]);
@@ -379,7 +379,7 @@ static void run_test_rejects_out_of_order_index(void)
           fake_engine_chunk_calls());
     CHECK(fake_engine_abort_calls() == 1,
           "abort_calls = %u", fake_engine_abort_calls());
-    CHECK(fake_uart_sent_len() == 4,
+    CHECK(fake_uart_sent_len() == 2 + NAK_FRAME_LEN,
           "sent %u bytes, expected ACK ACK NAK reason", fake_uart_sent_len());
     CHECK(fake_uart_sent()[3] == TRANSPORT_INDEX_GAP,
           "reason byte was %u", fake_uart_sent()[3]);
@@ -406,7 +406,7 @@ static void run_test_maps_begin_failure(void)
           "chunk_calls = %u", fake_engine_chunk_calls());
     CHECK(fake_engine_abort_calls() == 1,
           "abort_calls = %u", fake_engine_abort_calls());
-    CHECK(fake_uart_sent_len() == 2,
+    CHECK(fake_uart_sent_len() == NAK_FRAME_LEN,
           "sent %u bytes", fake_uart_sent_len());
     CHECK(fake_uart_sent()[1] == TRANSPORT_IMAGE_TOO_LARGE,
           "reason byte was %u", fake_uart_sent()[1]);

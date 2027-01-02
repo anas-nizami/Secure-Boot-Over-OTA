@@ -3,6 +3,7 @@
 
 #include <stdint.h>
 #include "img_header.h"
+#include "img_verify.h"
 
 typedef enum update_engine_status {
     ENGINE_OK = 0,

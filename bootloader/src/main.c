@@ -80,8 +80,8 @@ int main(void)
 	unary_repair(ROLLBACK_COUNTER_BASE_ADDR, ROLLBACK_SECTOR_BYTES);
 
 	/* Phase 5 v1: always enter update mode. */
-	//transport_status tstatus = update_transport_run();
-	//(void)tstatus;
+	transport_status tstatus = update_transport_run();
+	(void)tstatus;
 
 	uint32_t count_pointer = boot_pointer_get();
 	uint32_t boot_slot_base = (count_pointer & 1) ? SLOT_B_ADDR  : SLOT_A_ADDR; // Alternate between two slots based on the boot pointer count

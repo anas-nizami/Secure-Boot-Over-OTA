@@ -7,6 +7,9 @@ static engine_status next_begin  = ENGINE_OK;
 static engine_status next_chunk  = ENGINE_OK;
 static engine_status next_finish = ENGINE_OK;
 
+static verify_status next_verify  = VERIFY_OK;
+static uint32_t      target_base  = 0;
+
 static uint32_t begin_calls;
 static uint32_t chunk_calls;
 static uint32_t finish_calls;
@@ -58,6 +61,8 @@ void fake_engine_reset(void)
     abort_calls    = 0;
     last_total_len = 0;
     received_len   = 0;
+    next_verify    = VERIFY_OK;
+    target_base    = 0;
     memset(received, 0, sizeof received);
 }
 
@@ -72,9 +77,6 @@ const uint8_t *fake_engine_received(void)       { return received;       }
 uint32_t       fake_engine_received_len(void)   { return received_len;   }
 uint32_t       fake_engine_finish_calls(void)   { return finish_calls;   }
 uint32_t       fake_engine_abort_calls(void)    { return abort_calls;    }
-
-static verify_status next_verify  = VERIFY_OK;
-static uint32_t      target_base  = 0;
 
 void fake_engine_set_verify(verify_status v)      { next_verify = v; }
 void fake_engine_set_target_base(uint32_t base)   { target_base = base; }
