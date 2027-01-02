@@ -4,7 +4,7 @@
 #include <stdint.h>
 
 #define TRANSPORT_MAX_PAYLOAD      60u
-#define TRANSPORT_HANDSHAKE_MS   2000u   /* ESP32 cold boot budget */
+#define TRANSPORT_HANDSHAKE_MS  15000u   /* ESP32 cold boot budget */
 #define TRANSPORT_FRAME_MS        200u   /* mid-transfer stall     */
 
 typedef enum {

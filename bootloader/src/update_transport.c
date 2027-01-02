@@ -14,6 +14,14 @@ static transport_status from_engine(engine_status e)
     }
 }
 
+static void put_u32(uint32_t v)
+{
+    uart_putc((uint8_t)( v        & 0xFFu));
+    uart_putc((uint8_t)((v >>  8) & 0xFFu));
+    uart_putc((uint8_t)((v >> 16) & 0xFFu));
+    uart_putc((uint8_t)((v >> 24) & 0xFFu));
+}
+
 /* every read goes through one place, so the UART -> transport
    error mapping exists exactly once */
 
@@ -31,11 +39,24 @@ static transport_status read_bytes(uint8_t *dst, uint32_t n, uint32_t timeOut)
     return TRANSPORT_OK;
 }
 
-static transport_status fail_message(transport_status reason)
+static transport_status fail_message(transport_status reason, engine_status e)
 {
+    /* snapshot before aborting, so the record can't depend on what abort does */
+    verify_status v           = engine_last_verify();
+    uint32_t      target_base = engine_target_base();
+    uint32_t      written     = engine_written();
+    uint32_t      total_len   = engine_total_len();
+
     engine_abort();
+
     uart_putc('N');
     uart_putc((uint8_t)reason);
+    uart_putc((uint8_t)e);
+    uart_putc((uint8_t)v);
+    put_u32(target_base);
+    put_u32(written);
+    put_u32(total_len);
+
     return reason;
 }
 
@@ -61,7 +82,7 @@ transport_status update_transport_run(void)
 
         if(st != TRANSPORT_OK)
         {
-            return fail_message(st);
+            return fail_message(st, ENGINE_OK);
         }
 
         switch (type)
@@ -69,11 +90,11 @@ transport_status update_transport_run(void)
             case 'S':
             {
                 if(state != IDLE)
-                    return fail_message(TRANSPORT_UNEXPECTED_FRAME);
+                    return fail_message(TRANSPORT_UNEXPECTED_FRAME, ENGINE_OK);
             
                 st = read_bytes(hdr, 4, TRANSPORT_FRAME_MS);
                 if(st != TRANSPORT_OK)
-                    return fail_message(st);
+                    return fail_message(st, ENGINE_OK);
                 uint32_t total_len =  (uint32_t)hdr[0]
                         | ((uint32_t)hdr[1] <<  8)
                         | ((uint32_t)hdr[2] << 16)
@@ -81,7 +102,7 @@ transport_status update_transport_run(void)
 
                 e = engine_begin (total_len);
                 if(e != ENGINE_OK)
-                    return fail_message(from_engine(e));
+                    return fail_message(from_engine(e), e);
                 
                 state = RECEIVING;
                 expected_index = 0;
@@ -92,29 +113,29 @@ transport_status update_transport_run(void)
             {
                 if(state != RECEIVING)
                 {
-                    return fail_message(TRANSPORT_UNEXPECTED_FRAME);
+                    return fail_message(TRANSPORT_UNEXPECTED_FRAME, ENGINE_OK);
                 }
                 st = read_bytes(hdr, 3, TRANSPORT_FRAME_MS);
                 if(st != TRANSPORT_OK)
                 {
-                    return fail_message(st);
+                    return fail_message(st, ENGINE_OK);
                 }
                 uint32_t index = (uint16_t)hdr[0] | ((uint16_t)hdr[1] << 8);
                 uint32_t len = hdr[2];
 
                 if(len == 0 || len > TRANSPORT_MAX_PAYLOAD)
-                    return fail_message(TRANSPORT_BAD_PAYLOAD_LEN);
+                    return fail_message(TRANSPORT_BAD_PAYLOAD_LEN, ENGINE_OK);
                 
                 if(index != expected_index)
-                    return fail_message(TRANSPORT_INDEX_GAP);
+                    return fail_message(TRANSPORT_INDEX_GAP, ENGINE_OK);
                 
                 st = read_bytes(payload, len, TRANSPORT_FRAME_MS);
                 if(st != TRANSPORT_OK)
-                    return fail_message(st);
+                    return fail_message(st, ENGINE_OK);
 
                 e = engine_chunk(payload, len);
                 if(e != ENGINE_OK)
-                    return fail_message(from_engine(e));
+                    return fail_message(from_engine(e), e);
 
                 expected_index++;
                 uart_putc('A');
@@ -124,11 +145,11 @@ transport_status update_transport_run(void)
             case 'E':
             {
                 if(state != RECEIVING)
-                    return fail_message(TRANSPORT_UNEXPECTED_FRAME);
+                    return fail_message(TRANSPORT_UNEXPECTED_FRAME, ENGINE_OK);
 
                 e = engine_finish();
                 if(e != ENGINE_OK)
-                    return fail_message(from_engine(e));
+                    return fail_message(from_engine(e), e);
 
                 uart_putc('A');
                 return TRANSPORT_OK;
@@ -137,7 +158,7 @@ transport_status update_transport_run(void)
 
             default:
             {
-                return fail_message(TRANSPORT_BAD_FRAME);
+                return fail_message(TRANSPORT_BAD_FRAME, ENGINE_OK);
                 break;
             }
         }

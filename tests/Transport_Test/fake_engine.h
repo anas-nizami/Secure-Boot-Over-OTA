@@ -17,5 +17,7 @@ const uint8_t *fake_engine_received(void);
 uint32_t fake_engine_received_len(void);
 uint32_t fake_engine_finish_calls(void);
 uint32_t fake_engine_abort_calls(void);
+void fake_engine_set_verify(verify_status v);
+void fake_engine_set_target_base(uint32_t base);
 
 #endif
