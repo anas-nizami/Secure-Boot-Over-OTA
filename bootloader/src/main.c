@@ -18,11 +18,12 @@
 
 #include <stdint.h>
 #include <string.h>
-#include <blinker.h>
-#include <img_verify.h>
-#include <img_header.h>
-#include <uart.h>
-#include <flash.h>
+#include "update_transport.h"
+#include "blinker.h"
+#include "img_verify.h"
+#include "img_header.h"
+#include "uart.h"
+#include "flash.h"
 
 /* System Control Block */
 #define SCB_VTOR        (*(volatile uint32_t *)0xE000ED08u)
@@ -70,13 +71,17 @@ static void jump_to_app(uint32_t base)
 int main(void)
 {
 	gpio_init();
-	//gpio_blink();
+	gpio_blink();
 
 	uart_init();
 
 	//Repairing any partial write due to power loss for both sector 3 and 4
 	unary_repair(BOOT_POINTER_BASE_ADDR,     BOOT_POINTER_SECTOR_BYTES);
 	unary_repair(ROLLBACK_COUNTER_BASE_ADDR, ROLLBACK_SECTOR_BYTES);
+
+	/* Phase 5 v1: always enter update mode. */
+	transport_status tstatus = update_transport_run();
+	(void)tstatus;
 
 	uint32_t count_pointer = boot_pointer_get();
 	uint32_t boot_slot_base = (count_pointer & 1) ? SLOT_B_ADDR  : SLOT_A_ADDR; // Alternate between two slots based on the boot pointer count

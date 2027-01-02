@@ -21,6 +21,31 @@
 #include "fake_engine.h"
 #include "update_transport.h"
 
+#define NAK_FRAME_LEN 16u
+
+/* index of the NAK marker; every byte before it is an ACK */
+static uint32_t nak_offset(void)
+{
+    const uint8_t *s = fake_uart_sent();
+    uint32_t       n = fake_uart_sent_len();
+
+    for (uint32_t i = 0; i < n; i++) {
+        if (s[i] == 'N') {
+            return i;
+        }
+    }
+    return n;   /* not found — the length assertion will fail loudly */
+}
+
+static uint32_t sent_u32(uint32_t offset)
+{
+    const uint8_t *s = fake_uart_sent();
+    return  (uint32_t)s[offset]
+         | ((uint32_t)s[offset + 1] <<  8)
+         | ((uint32_t)s[offset + 2] << 16)
+         | ((uint32_t)s[offset + 3] << 24);
+}
+
 /**
  * @brief Build a START frame: 'S' followed by the total transfer length.
  *
@@ -320,7 +345,7 @@ static void run_test_rejects_data_before_start(void)
           "chunk_calls = %u", fake_engine_chunk_calls());
     CHECK(fake_engine_abort_calls() == 1,
           "abort_calls = %u", fake_engine_abort_calls());
-    CHECK(fake_uart_sent_len() == 2,
+    CHECK(fake_uart_sent_len() == NAK_FRAME_LEN,
           "sent %u bytes, expected NAK + reason", fake_uart_sent_len());
     CHECK(fake_uart_sent()[0] == 'N',
           "first byte was 0x%02X", fake_uart_sent()[0]);
@@ -354,7 +379,7 @@ static void run_test_rejects_out_of_order_index(void)
           fake_engine_chunk_calls());
     CHECK(fake_engine_abort_calls() == 1,
           "abort_calls = %u", fake_engine_abort_calls());
-    CHECK(fake_uart_sent_len() == 4,
+    CHECK(fake_uart_sent_len() == 2 + NAK_FRAME_LEN,
           "sent %u bytes, expected ACK ACK NAK reason", fake_uart_sent_len());
     CHECK(fake_uart_sent()[3] == TRANSPORT_INDEX_GAP,
           "reason byte was %u", fake_uart_sent()[3]);
@@ -381,10 +406,150 @@ static void run_test_maps_begin_failure(void)
           "chunk_calls = %u", fake_engine_chunk_calls());
     CHECK(fake_engine_abort_calls() == 1,
           "abort_calls = %u", fake_engine_abort_calls());
-    CHECK(fake_uart_sent_len() == 2,
+    CHECK(fake_uart_sent_len() == NAK_FRAME_LEN,
           "sent %u bytes", fake_uart_sent_len());
     CHECK(fake_uart_sent()[1] == TRANSPORT_IMAGE_TOO_LARGE,
           "reason byte was %u", fake_uart_sent()[1]);
+}
+
+static void run_test_nak_carries_engine_and_verify_status(void)
+{
+    transport_idle();
+    fake_engine_set_finish(ENGINE_VERIFY_FAILED);
+    fake_engine_set_verify(VERIFY_SIGNATURE_FAILED);
+
+    uint8_t  body[60];
+    uint8_t  script[256];
+    uint32_t n = 0;
+
+    for (uint32_t i = 0; i < 60; i++) {
+        body[i] = (uint8_t)i;
+    }
+
+    n += put_start(&script[n], 60);
+    n += put_data (&script[n], 0, body, 60);
+    n += put_done (&script[n]);
+    fake_uart_script(script, n);
+
+    transport_status st = update_transport_run();
+    uint32_t         k  = nak_offset();
+
+    CHECK(st == TRANSPORT_VERIFY_FAILED,
+          "expected TRANSPORT_VERIFY_FAILED, got %d", st);
+    CHECK(fake_uart_sent_len() == k + NAK_FRAME_LEN,
+          "sent_len=%u with NAK at %u", fake_uart_sent_len(), k);
+    CHECK(fake_uart_sent()[k + 1] == TRANSPORT_VERIFY_FAILED,
+          "reason=%u", fake_uart_sent()[k + 1]);
+    CHECK(fake_uart_sent()[k + 2] == ENGINE_VERIFY_FAILED,
+          "engine=%u", fake_uart_sent()[k + 2]);
+    CHECK(fake_uart_sent()[k + 3] == VERIFY_SIGNATURE_FAILED,
+          "verify=%u", fake_uart_sent()[k + 3]);
+}
+
+static void run_test_nak_distinguishes_verify_failures(void)
+{
+    transport_idle();
+    fake_engine_set_finish(ENGINE_VERIFY_FAILED);
+    fake_engine_set_verify(VERIFY_HASH_FAILED);
+
+    uint8_t  body[60];
+    uint8_t  script[256];
+    uint32_t n = 0;
+
+    for (uint32_t i = 0; i < 60; i++) {
+        body[i] = (uint8_t)i;
+    }
+
+    n += put_start(&script[n], 60);
+    n += put_data (&script[n], 0, body, 60);
+    n += put_done (&script[n]);
+    fake_uart_script(script, n);
+
+    transport_status st = update_transport_run();
+    uint32_t         k  = nak_offset();
+
+    CHECK(st == TRANSPORT_VERIFY_FAILED,
+          "expected TRANSPORT_VERIFY_FAILED, got %d", st);
+    CHECK(fake_uart_sent()[k + 3] == VERIFY_HASH_FAILED,
+          "verify=%u, should differ from the signature case",
+          fake_uart_sent()[k + 3]);
+}
+
+static void run_test_nak_carries_target_base(void)
+{
+    transport_idle();
+    fake_engine_set_target_base(0x08040000u);
+    fake_engine_set_begin(ENGINE_BAD_LENGTH);
+
+    uint8_t  script[64];
+    uint32_t n = 0;
+
+    n += put_start(&script[n], 999999u);
+    fake_uart_script(script, n);
+
+    transport_status st = update_transport_run();
+    uint32_t         k  = nak_offset();
+
+    CHECK(st == TRANSPORT_IMAGE_TOO_LARGE,
+          "expected TRANSPORT_IMAGE_TOO_LARGE, got %d", st);
+    CHECK(k == 0,
+          "no ACK should precede this NAK, found it at %u", k);
+    CHECK(sent_u32(k + 4) == 0x08040000u,
+          "target_base=0x%08X", sent_u32(k + 4));
+}
+
+static void run_test_nak_carries_written_and_total_len(void)
+{
+    transport_idle();
+    fake_engine_set_finish(ENGINE_INCOMPLETE);
+
+    uint8_t  body[120];
+    uint8_t  script[512];
+    uint32_t n = 0;
+
+    for (uint32_t i = 0; i < 120; i++) {
+        body[i] = (uint8_t)i;
+    }
+
+    n += put_start(&script[n], 180);
+    n += put_data (&script[n], 0, &body[0],  60);
+    n += put_data (&script[n], 1, &body[60], 60);
+    n += put_done (&script[n]);
+    fake_uart_script(script, n);
+
+    transport_status st = update_transport_run();
+    uint32_t         k  = nak_offset();
+
+    CHECK(st == TRANSPORT_SENDER_INCOMPLETE,
+          "expected TRANSPORT_SENDER_INCOMPLETE, got %d", st);
+    CHECK(sent_u32(k + 8) == 120,
+          "written=%u, expected 120", sent_u32(k + 8));
+    CHECK(sent_u32(k + 12) == 180,
+          "total_len=%u, expected 180", sent_u32(k + 12));
+}
+
+static void run_test_nak_on_protocol_error_reports_zero_engine_status(void)
+{
+    transport_idle();
+
+    uint8_t  body[8] = { 1, 2, 3, 4, 5, 6, 7, 8 };
+    uint8_t  script[64];
+    uint32_t n = 0;
+
+    n += put_data(&script[n], 0, body, 8);
+    fake_uart_script(script, n);
+
+    transport_status st = update_transport_run();
+    uint32_t         k  = nak_offset();
+
+    CHECK(st == TRANSPORT_UNEXPECTED_FRAME,
+          "expected TRANSPORT_UNEXPECTED_FRAME, got %d", st);
+    CHECK(fake_uart_sent()[k + 2] == ENGINE_OK,
+          "engine=%u, should be 0 when the engine didn't fail",
+          fake_uart_sent()[k + 2]);
+    CHECK(fake_uart_sent()[k + 3] == VERIFY_OK,
+          "verify=%u, should be 0 when verification wasn't reached",
+          fake_uart_sent()[k + 3]);
 }
 
 int main()
@@ -404,6 +569,12 @@ int main()
     run_test_rejects_data_before_start();
     run_test_rejects_out_of_order_index();
     run_test_maps_begin_failure();
+
+    run_test_nak_carries_engine_and_verify_status();
+    run_test_nak_distinguishes_verify_failures();
+    run_test_nak_carries_target_base();
+    run_test_nak_carries_written_and_total_len();
+    run_test_nak_on_protocol_error_reports_zero_engine_status();
 
 
     printf("\033[38;5;208m\n%u checks, %u failures\n\033[0m\n", checks_run, checks_failed);

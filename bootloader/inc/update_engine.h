@@ -2,6 +2,8 @@
 #define UPDATE_ENGINE_H
 
 #include <stdint.h>
+#include "img_header.h"
+#include "img_verify.h"
 
 typedef enum update_engine_status {
     ENGINE_OK = 0,
@@ -18,5 +20,11 @@ engine_status engine_begin (uint32_t total_len);
 engine_status engine_chunk (const uint8_t *data, uint32_t len);
 engine_status engine_finish(void);
 void engine_abort (void);
+
+/* diagnostics — valid after any engine call, for failure reporting */
+verify_status engine_last_verify(void);
+uint32_t      engine_target_base(void);
+uint32_t      engine_written(void);
+uint32_t      engine_total_len(void);
 
 #endif // UPDATE_ENGINE_H

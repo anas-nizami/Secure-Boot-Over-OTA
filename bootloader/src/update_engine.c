@@ -4,10 +4,11 @@
 #include "img_verify.h"
 
 static struct {
-    int      active;
-    uint32_t target_base;
-    uint32_t total_len;
-    uint32_t written;
+    int           active;
+    uint32_t      target_base;
+    uint32_t      total_len;
+    uint32_t      written;
+    verify_status last_verify;
 } eng;
 
 engine_status engine_begin (uint32_t total_len)
@@ -70,7 +71,8 @@ engine_status engine_finish(void)
         return ENGINE_INCOMPLETE;
     }
 
-    if (verify_slot(eng.target_base) != VERIFY_OK)
+    eng.last_verify = verify_slot(eng.target_base);
+    if (eng.last_verify != VERIFY_OK)
     {
         return ENGINE_VERIFY_FAILED;
     }
@@ -83,3 +85,8 @@ engine_status engine_finish(void)
 
     return ENGINE_OK;
 }
+
+verify_status engine_last_verify(void) { return eng.last_verify; }
+uint32_t      engine_target_base(void) { return eng.target_base; }
+uint32_t      engine_written(void)     { return eng.written;     }
+uint32_t      engine_total_len(void)   { return eng.total_len;   }
